@@ -450,11 +450,24 @@
       await navigator.clipboard.writeText(url.toString());
       toast('Invite link copied!');
     };
-    window.toggleCommissioner = () => {
-      isCommissioner = !isCommissioner;
-      render();
-      toast(isCommissioner ? 'Commissioner controls enabled' : 'Player view enabled');
-    };
+const COMM_PIN = '1234'; // change to your 4-digit PIN
+
+window.toggleCommissioner = () => {
+  if (isCommissioner) {
+    isCommissioner = false;
+    render();
+    toast('Player view enabled');
+    return;
+  }
+  const entered = prompt('Enter 4-digit Commissioner PIN:');
+  if (entered === COMM_PIN) {
+    isCommissioner = true;
+    render();
+    toast('Commissioner controls enabled');
+  } else if (entered !== null) {
+    toast('Wrong PIN');
+  }
+};
     window.claimSeat = async (playerId) => {
       state.players.forEach(p => { if (p.claimedBy === deviceId) p.claimedBy = null; });
       const target = state.players.find(p => p.id === playerId);
