@@ -1,1 +1,534 @@
-https://joeyrobinson160.github.io/nfl-pick-game/
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NFL ATS Draft • Live Multiplayer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            slate: { 850: '#151e2e', 925: '#0b1120' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background-color: #0b1120; color: #f8fafc; -webkit-font-smoothing: antialiased; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-925 text-slate-100">
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Firebase Config Modal -->
+  <div id="fb-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-bold text-white">Firebase Realtime Database Setup</h2>
+        <button onclick="closeFbModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs text-slate-400 mb-4">
+        Saved in this browser only. Paste your Firebase Web App config (from Project Settings → Your apps) and Realtime Database URL.
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <label class="block">
+          <span class="text-xs text-slate-400">apiKey</span>
+          <input id="fb-apiKey" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" placeholder="AIza..." />
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-400">authDomain</span>
+          <input id="fb-authDomain" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" placeholder="app.firebaseapp.com" />
+        </label>
+        <label class="block sm:col-span-2">
+          <span class="text-xs text-slate-400">databaseURL</span>
+          <input id="fb-databaseURL" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-400">projectId</span>
+          <input id="fb-projectId" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" placeholder="your-project" />
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-400">appId</span>
+          <input id="fb-appId" class="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" placeholder="1:123:web:abc" />
+        </label>
+      </div>
+      <div class="mt-5 flex flex-wrap justify-between gap-2">
+        <button onclick="clearFbConfig()" class="rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/10">
+          Clear Config (Local Only)
+        </button>
+        <div class="flex gap-2">
+          <button onclick="closeFbModal()" class="rounded-lg border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300">Cancel</button>
+          <button onclick="saveFbConfig()" class="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400">
+            Save & Connect
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800 bg-slate-925/95 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" id="sync-dot"></span>
+          <h1 class="text-lg font-extrabold tracking-tight text-white">NFL ATS Snake Draft</h1>
+          <span class="rounded bg-slate-800 px-2 py-0.5 text-xs font-semibold text-emerald-300">Week 16</span>
+        </div>
+        <p class="text-xs text-slate-400" id="sync-status">Local mode (connect Firebase for multi-device rooms)</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="room-input" maxlength="12" class="w-28 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-white" placeholder="ROOM CODE" />
+        <button onclick="joinRoomFromInput()" class="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400">Join / Host</button>
+        <button onclick="createNewRoom()" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800">New Code</button>
+        <button onclick="copyInviteLink()" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800">Copy Link</button>
+        <button onclick="openFbModal()" class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20">Firebase</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl space-y-6 px-4 py-6">
+    <!-- Room & Seat Bar -->
+    <section class="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 md:grid-cols-3">
+      <div>
+        <div class="text-xs uppercase tracking-wider text-slate-400">Active Room</div>
+        <div class="mt-1 flex items-center gap-2">
+          <span id="room-badge" class="text-xl font-black tracking-widest text-white tabular-nums">LOCAL</span>
+          <span id="role-badge" class="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">Commissioner</span>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs uppercase tracking-wider text-slate-400">Claim Your Seat (Device Identity)</label>
+        <div class="mt-1 flex gap-2">
+          <select id="seat-select" onchange="claimSeat(this.value)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"></select>
+          <button onclick="toggleCommissioner()" id="comm-btn" class="shrink-0 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800">
+            Host Lock
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-start gap-2 md:justify-end">
+        <button onclick="startDraft()" id="start-btn" class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400">Start Draft</button>
+        <button onclick="undoLastPick()" class="rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">Undo Pick</button>
+        <button onclick="resetDraft()" class="rounded-xl border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/10">Reset</button>
+      </div>
+    </section>
+
+    <!-- Turn Banner -->
+    <section id="turn-banner" class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-emerald-300" id="draft-phase">Lobby</div>
+        <div class="text-lg font-extrabold text-white" id="on-clock-text">Add managers or click Start Draft</div>
+      </div>
+      <div class="text-right text-xs text-slate-300 tabular-nums" id="pick-progress">Pick 0 / 0</div>
+    </section>
+
+    <!-- Main Grid -->
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <!-- Matchups -->
+      <section class="lg:col-span-2 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-white">Week 16 Matchups (ATS)</h2>
+          <span class="text-xs text-slate-400">Scoring: +1 Win · -1 Loss · 0 Push</span>
+        </div>
+        <div id="matchups-list" class="grid grid-cols-1 gap-3 sm:grid-cols-2"></div>
+      </section>
+
+      <!-- Leaderboard & Draft Log -->
+      <aside class="space-y-6">
+        <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-3">Managers & Standings</h2>
+          <div class="flex gap-2 mb-3">
+            <input id="new-player-input" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white" placeholder="Add friend name..." />
+            <button onclick="addPlayer()" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700">Add</button>
+          </div>
+          <div id="leaderboard" class="space-y-2"></div>
+        </section>
+
+        <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300">Draft Log</h2>
+            <button onclick="copySummary()" class="text-xs font-semibold text-emerald-400 hover:underline">Copy Summary</button>
+          </div>
+          <div id="draft-log" class="max-h-72 overflow-y-auto space-y-1.5 text-xs"></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getDatabase, ref, set, onValue, off } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+
+    const DEFAULT_MATCHUPS = [
+      { id: 'g1', away: 'DEN', home: 'LAC', spread: -2.5, result: null },
+      { id: 'g2', away: 'HOU', home: 'KC',  spread: -3.0, result: null },
+      { id: 'g3', away: 'BUF', home: 'NE',  spread: -1.5, result: null },
+      { id: 'g4', away: 'BAL', home: 'PIT', spread: -2.0, result: null },
+      { id: 'g5', away: 'PHI', home: 'WAS', spread: -4.5, result: null },
+      { id: 'g6', away: 'DET', home: 'CHI', spread: -6.0, result: null },
+      { id: 'g7', away: 'SF',  home: 'MIA', spread: -2.5, result: null },
+      { id: 'g8', away: 'MIN', home: 'SEA', spread: -3.0, result: null }
+    ];
+
+    const FB_STORAGE_KEY = 'nfl_ats_fb_config_v1';
+    const DEVICE_KEY = 'nfl_ats_device_v1';
+
+    let db = null;
+    let activeRef = null;
+    let currentRoom = new URLSearchParams(location.search).get('room')?.toUpperCase() || 'LOCAL';
+    let deviceId = localStorage.getItem(DEVICE_KEY) || ('dev_' + Math.random().toString(36).slice(2, 8));
+    localStorage.setItem(DEVICE_KEY, deviceId);
+
+    let isCommissioner = currentRoom === 'LOCAL';
+    let claimedPlayerId = null;
+
+    let state = {
+      status: 'lobby', // lobby | drafting | completed
+      players: [
+        { id: 'p1', name: 'Joey', claimedBy: null },
+        { id: 'p2', name: 'Player 2', claimedBy: null },
+        { id: 'p3', name: 'Player 3', claimedBy: null },
+        { id: 'p4', name: 'Player 4', claimedBy: null }
+      ],
+      matchups: structuredClone(DEFAULT_MATCHUPS),
+      picks: [], // { pickNum, playerId, matchupId, side: 'away'|'home', label, grade: null }
+      rounds: 2
+    };
+
+    function toast(msg) {
+      const el = document.createElement('div');
+      el.className = 'rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xl';
+      el.textContent = msg;
+      document.getElementById('toast-container').appendChild(el);
+      setTimeout(() => el.remove(), 2600);
+    }
+
+    function getFbConfig() {
+      try { return JSON.parse(localStorage.getItem(FB_STORAGE_KEY) || 'null'); }
+      catch { return null; }
+    }
+
+    function connectFirebase() {
+      const cfg = getFbConfig();
+      if (activeRef) { off(activeRef); activeRef = null; }
+      if (!cfg?.databaseURL || !cfg?.apiKey || currentRoom === 'LOCAL') {
+        db = null;
+        setSyncStatus(false, currentRoom === 'LOCAL' ? 'Local mode (no room code)' : 'Missing Firebase config — local preview only');
+        render();
+        return;
+      }
+
+      try {
+        const app = initializeApp(cfg, 'ats_' + cfg.projectId);
+        db = getDatabase(app);
+        activeRef = ref(db, `rooms/${currentRoom}`);
+        setSyncStatus(true, `Live sync: rooms/${currentRoom}`);
+
+        onValue(activeRef, (snap) => {
+          const remote = snap.val();
+          if (remote) {
+            state = {
+              status: remote.status || 'lobby',
+              players: Array.isArray(remote.players) ? remote.players : state.players,
+              matchups: Array.isArray(remote.matchups) ? remote.matchups : structuredClone(DEFAULT_MATCHUPS),
+              picks: Array.isArray(remote.picks) ? remote.picks : [],
+              rounds: remote.rounds || 2
+            };
+            const mine = state.players.find(p => p.claimedBy === deviceId);
+            claimedPlayerId = mine ? mine.id : null;
+          } else {
+            // Initialize room on first host connection
+            pushState();
+          }
+          render();
+        });
+      } catch (err) {
+        console.error(err);
+        setSyncStatus(false, 'Firebase connection error — check config');
+        toast('Firebase connection error');
+      }
+    }
+
+    function setSyncStatus(live, text) {
+      document.getElementById('sync-status').textContent = text;
+      const dot = document.getElementById('sync-dot');
+      dot.className = `inline-flex h-2.5 w-2.5 rounded-full ${live ? 'bg-emerald-400' : 'bg-amber-400'}`;
+    }
+
+    async function pushState() {
+      localStorage.setItem(`nfl_ats_room_${currentRoom}`, JSON.stringify(state));
+      if (db && currentRoom !== 'LOCAL') {
+        await set(ref(db, `rooms/${currentRoom}`), state);
+      }
+    }
+
+    function getSnakeOrder(players, rounds) {
+      const order = [];
+      for (let r = 0; r < rounds; r++) {
+        const slice = r % 2 === 0 ? [...players] : [...players].reverse();
+        for (const p of slice) order.push(p);
+      }
+      return order;
+    }
+
+    function getCurrentOnClock() {
+      if (state.status !== 'drafting' || !state.players.length) return null;
+      const order = getSnakeOrder(state.players, state.rounds);
+      if (state.picks.length >= order.length) return null;
+      return order[state.picks.length];
+    }
+
+    function computeScores() {
+      const scores = Object.fromEntries(state.players.map(p => [p.id, { pts: 0, w: 0, l: 0, push: 0, picks: 0 }]));
+      for (const pk of state.picks) {
+        if (!scores[pk.playerId]) continue;
+        scores[pk.playerId].picks += 1;
+        if (pk.grade === 'W') { scores[pk.playerId].pts += 1; scores[pk.playerId].w += 1; }
+        else if (pk.grade === 'L') { scores[pk.playerId].pts -= 1; scores[pk.playerId].l += 1; }
+        else if (pk.grade === 'P') { scores[pk.playerId].push += 1; }
+      }
+      return scores;
+    }
+
+    function render() {
+      document.getElementById('room-input').value = currentRoom === 'LOCAL' ? '' : currentRoom;
+      document.getElementById('room-badge').textContent = currentRoom;
+      document.getElementById('role-badge').textContent = isCommissioner ? 'Commissioner' : 'Player';
+      document.getElementById('start-btn').disabled = !isCommissioner;
+
+      // Seat select
+      const sel = document.getElementById('seat-select');
+      sel.innerHTML = `<option value="">-- Claim Seat --</option>` + state.players.map(p => {
+        const takenByOther = p.claimedBy && p.claimedBy !== deviceId;
+        const label = p.name + (p.claimedBy === deviceId ? ' (You)' : takenByOther ? ' (Claimed)' : '');
+        return `<option value="${p.id}" ${p.claimedBy === deviceId ? 'selected' : ''} ${takenByOther && !isCommissioner ? 'disabled' : ''}>${label}</option>`;
+      }).join('');
+
+      const order = getSnakeOrder(state.players, state.rounds);
+      const onClock = getCurrentOnClock();
+      document.getElementById('draft-phase').textContent = state.status.toUpperCase();
+      document.getElementById('pick-progress').textContent = `Pick ${state.picks.length} / ${order.length}`;
+
+      if (state.status === 'lobby') {
+        document.getElementById('on-clock-text').textContent = 'Waiting for Commissioner to start draft';
+      } else if (onClock) {
+        const mine = onClock.id === claimedPlayerId;
+        document.getElementById('on-clock-text').textContent = `${onClock.name} is ON THE CLOCK${mine ? ' — YOUR TURN!' : ''}`;
+      } else {
+        document.getElementById('on-clock-text').textContent = 'Draft Complete!';
+      }
+
+      // Matchups
+      const pickedMatchups = new Map(state.picks.map(p => [p.matchupId, p]));
+      const playerMap = Object.fromEntries(state.players.map(p => [p.id, p.name]));
+      const canDraftNow = state.status === 'drafting' && onClock && (isCommissioner || onClock.id === claimedPlayerId);
+
+      document.getElementById('matchups-list').innerHTML = state.matchups.map(g => {
+        const existing = pickedMatchups.get(g.id);
+        const awayLabel = `${g.away} ${g.spread < 0 ? '+' + Math.abs(g.spread) : g.spread}`;
+        const homeLabel = `${g.home} ${g.spread}`;
+        return `
+          <div class="rounded-xl border border-slate-800 bg-slate-900 p-3.5">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+              <span>${g.away} @ ${g.home}</span>
+              <span>${existing ? `Drafted: <strong class="text-emerald-300">${playerMap[existing.playerId] || 'Player'}</strong>` : 'Available'}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button ${existing || !canDraftNow ? 'disabled' : ''} onclick="draftSide('${g.id}','away')"
+                class="rounded-lg border px-3 py-2 text-xs font-bold transition ${existing?.side === 'away' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200' : 'border-slate-700 bg-slate-950 text-white hover:border-emerald-400 disabled:opacity-40'}">
+                ${awayLabel}
+              </button>
+              <button ${existing || !canDraftNow ? 'disabled' : ''} onclick="draftSide('${g.id}','home')"
+                class="rounded-lg border px-3 py-2 text-xs font-bold transition ${existing?.side === 'home' ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200' : 'border-slate-700 bg-slate-950 text-white hover:border-emerald-400 disabled:opacity-40'}">
+                ${homeLabel}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Leaderboard
+      const scores = computeScores();
+      const sorted = [...state.players].sort((a, b) => scores[b.id].pts - scores[a.id].pts);
+      document.getElementById('leaderboard').innerHTML = sorted.map((p, i) => {
+        const s = scores[p.id];
+        const isTurn = onClock?.id === p.id;
+        return `
+          <div class="flex items-center justify-between rounded-lg border ${isTurn ? 'border-emerald-400/60 bg-emerald-500/10' : 'border-slate-800 bg-slate-950'} px-3 py-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-slate-500">#${i + 1}</span>
+              <span class="font-semibold text-white">${p.name}</span>
+              ${p.claimedBy === deviceId ? '<span class="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">You</span>' : ''}
+            </div>
+            <div class="tabular-nums font-bold text-emerald-300">${s.pts >= 0 ? '+' + s.pts : s.pts} pts <span class="text-slate-400 font-normal">(${s.w}-${s.l}-${s.push})</span></div>
+          </div>
+        `;
+      }).join('');
+
+      // Log
+      document.getElementById('draft-log').innerHTML = [...state.picks].reverse().map(pk => `
+        <div class="flex items-center justify-between rounded bg-slate-950 px-2.5 py-1.5 border border-slate-800/80">
+          <span><strong class="text-white">#${pk.pickNum} ${playerMap[pk.playerId] || ''}</strong> → ${pk.label}</span>
+          ${isCommissioner ? `
+            <span class="flex gap-1">
+              <button onclick="gradePick(${pk.pickNum},'W')" class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">W</button>
+              <button onclick="gradePick(${pk.pickNum},'L')" class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">L</button>
+              <button onclick="gradePick(${pk.pickNum},'P')" class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-200">P</button>
+            </span>` : `<span class="text-slate-400">${pk.grade || '-'}</span>`}
+        </div>
+      `).join('') || '<div class="text-slate-500">No picks yet.</div>';
+
+      lucide.createIcons();
+    }
+
+    // Expose actions to window
+    window.openFbModal = () => {
+      const cfg = getFbConfig() || {};
+      ['apiKey','authDomain','databaseURL','projectId','appId'].forEach(k => {
+        document.getElementById('fb-' + k).value = cfg[k] || '';
+      });
+      const m = document.getElementById('fb-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    };
+    window.closeFbModal = () => {
+      const m = document.getElementById('fb-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    };
+    window.saveFbConfig = () => {
+      const cfg = {};
+      ['apiKey','authDomain','databaseURL','projectId','appId'].forEach(k => {
+        cfg[k] = document.getElementById('fb-' + k).value.trim();
+      });
+      localStorage.setItem(FB_STORAGE_KEY, JSON.stringify(cfg));
+      closeFbModal();
+      if (currentRoom === 'LOCAL') window.createNewRoom();
+      else connectFirebase();
+      toast('Firebase config saved');
+    };
+    window.clearFbConfig = () => {
+      localStorage.removeItem(FB_STORAGE_KEY);
+      closeFbModal();
+      connectFirebase();
+      toast('Cleared Firebase config');
+    };
+    window.createNewRoom = () => {
+      const code = 'ATS' + Math.random().toString(36).substring(2, 6).toUpperCase();
+      currentRoom = code;
+      isCommissioner = true;
+      const url = new URL(location.href);
+      url.searchParams.set('room', code);
+      history.replaceState({}, '', url);
+      connectFirebase();
+      toast(`Created room ${code}`);
+    };
+    window.joinRoomFromInput = () => {
+      const code = document.getElementById('room-input').value.trim().toUpperCase();
+      if (!code) return toast('Enter a room code');
+      currentRoom = code;
+      const url = new URL(location.href);
+      url.searchParams.set('room', code);
+      history.replaceState({}, '', url);
+      connectFirebase();
+      toast(`Joined room ${code}`);
+    };
+    window.copyInviteLink = async () => {
+      const url = new URL(location.href);
+      if (currentRoom !== 'LOCAL') url.searchParams.set('room', currentRoom);
+      await navigator.clipboard.writeText(url.toString());
+      toast('Invite link copied!');
+    };
+    window.toggleCommissioner = () => {
+      isCommissioner = !isCommissioner;
+      render();
+      toast(isCommissioner ? 'Commissioner controls enabled' : 'Player view enabled');
+    };
+    window.claimSeat = async (playerId) => {
+      state.players.forEach(p => { if (p.claimedBy === deviceId) p.claimedBy = null; });
+      const target = state.players.find(p => p.id === playerId);
+      if (target) target.claimedBy = deviceId;
+      claimedPlayerId = target ? target.id : null;
+      await pushState();
+      render();
+    };
+    window.addPlayer = async () => {
+      const input = document.getElementById('new-player-input');
+      const name = input.value.trim();
+      if (!name) return;
+      state.players.push({ id: 'p_' + Date.now(), name, claimedBy: null });
+      input.value = '';
+      await pushState();
+      render();
+    };
+    window.startDraft = async () => {
+      if (!isCommissioner) return toast('Only Commissioner can start');
+      state.status = 'drafting';
+      state.picks = [];
+      await pushState();
+      render();
+    };
+    window.draftSide = async (matchupId, side) => {
+      const onClock = getCurrentOnClock();
+      if (!onClock) return;
+      if (!isCommissioner && onClock.id !== claimedPlayerId) return toast('Not your turn');
+      if (state.picks.some(p => p.matchupId === matchupId)) return;
+      const g = state.matchups.find(m => m.id === matchupId);
+      const label = side === 'away'
+        ? `${g.away} ${g.spread < 0 ? '+' + Math.abs(g.spread) : g.spread}`
+        : `${g.home} ${g.spread}`;
+      state.picks.push({ pickNum: state.picks.length + 1, playerId: onClock.id, matchupId, side, label, grade: null });
+      const order = getSnakeOrder(state.players, state.rounds);
+      if (state.picks.length >= order.length) state.status = 'completed';
+      await pushState();
+      render();
+    };
+    window.undoLastPick = async () => {
+      if (!isCommissioner) return toast('Only Commissioner can undo');
+      state.picks.pop();
+      state.status = 'drafting';
+      await pushState();
+      render();
+    };
+    window.resetDraft = async () => {
+      if (!isCommissioner) return toast('Only Commissioner can reset');
+      state.picks = [];
+      state.status = 'lobby';
+      await pushState();
+      render();
+    };
+    window.gradePick = async (pickNum, grade) => {
+      if (!isCommissioner) return;
+      const pk = state.picks.find(p => p.pickNum === pickNum);
+      if (pk) pk.grade = grade;
+      await pushState();
+      render();
+    };
+    window.copySummary = async () => {
+      const playerMap = Object.fromEntries(state.players.map(p => [p.id, p.name]));
+      const lines = [`NFL ATS Draft (${currentRoom})`, ...state.picks.map(p => `#${p.pickNum} ${playerMap[p.playerId]}: ${p.label} [${p.grade || '-'}]`)];
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast('Summary copied!');
+    };
+
+    // Load local cache if available before Firebase attaches
+    const cached = localStorage.getItem(`nfl_ats_room_${currentRoom}`);
+    if (cached) {
+      try { state = { ...state, ...JSON.parse(cached) }; } catch {}
+    }
+    connectFirebase();
+    render();
+  </script>
+</body>
+</html>
