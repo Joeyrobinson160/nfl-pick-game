@@ -297,7 +297,7 @@ async function syncCurrentWeekFromEspn({ force = false } = {}) {
       try { return JSON.parse(localStorage.getItem(FB_STORAGE_KEY) || 'null'); }
       catch { return null; }
     }
-
+let didInitialEspnSync = false;
     function connectFirebase() {
       const cfg = getFbConfig();
       if (activeRef) { off(activeRef); activeRef = null; }
@@ -316,21 +316,32 @@ async function syncCurrentWeekFromEspn({ force = false } = {}) {
 
         onValue(activeRef, (snap) => {
           const remote = snap.val();
-          if (remote) {
-            state = {
-              status: remote.status || 'lobby',
-              players: Array.isArray(remote.players) ? remote.players : state.players,
-              matchups: Array.isArray(remote.matchups) ? remote.matchups : structuredClone(DEFAULT_MATCHUPS),
-              picks: Array.isArray(remote.picks) ? remote.picks : [],
-              rounds: remote.rounds || 2
-            };
-            const mine = state.players.find(p => p.claimedBy === deviceId);
-            claimedPlayerId = mine ? mine.id : null;
-          } else {
-            // Initialize room on first host connection
-            pushState();
-          }
-          render();
+if (remote) {
+      state = {
+        status: remote.status || 'lobby',
+        week: remote.week ?? state.week ?? null,
+        seasonType: remote.seasonType ?? state.seasonType ?? 2,
+        players: Array.isArray(remote.players) ? remote.players : state.players,
+        matchups: Array.isArray(remote.matchups) ? remote.matchups : structuredClone(DEFAULT_MATCHUPS),
+        picks: Array.isArray(remote.picks) ? remote.picks : [],
+        rounds: remote.rounds || 2
+      };
+      const mine = state.players.find(p => p.claimedBy === deviceId);
+      claimedPlayerId = mine ? mine.id : null;
+
+      if (!didInitialEspnSync && (!remote.matchups?.length || !remote.week)) {
+        didInitialEspnSync = true;
+        syncCurrentWeekFromEspn();
+      }
+    } else {
+      // Initialize room on first host connection
+      pushState();
+      if (!didInitialEspnSync) {
+        didInitialEspnSync = true;
+        syncCurrentWeekFromEspn();
+      }
+    }
+    render();
         });
       } catch (err) {
         console.error(err);
