@@ -207,7 +207,84 @@
       picks: [], // { pickNum, playerId, matchupId, side: 'away'|'home', label, grade: null }
       rounds: 2
     };
+const ESPN_SCOREBOARD_URL =
+  'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
 
+function parseEspnHomeSpread(comp, homeAbbr) {
+  const details = comp?.odds?.[0]?.details;
+  if (typeof details !== 'string') return null;
+  const match = details.match(/([A-Z]{2,3})\s*(-?\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  const fav = match[1];
+  const line = Number(match[2]);
+  return fav === homeAbbr ? line : -line;
+}
+
+async function syncCurrentWeekFromEspn({ force = false } = {}) {
+  try {
+    const res = await fetch(ESPN_SCOREBOARD_URL);
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const week = data?.week?.number ?? state.week ?? null;
+    const events = data?.events ?? [];
+    if (!events.length) return;
+
+    const prevById = Object.fromEntries(
+      (state.matchups || []).map((m) => [String(m.id), m])
+    );
+
+    const weekChanged = week !== null && state.week && state.week !== week;
+
+    const nextMatchups = events.map((ev, idx) => {
+      const id = String(ev.id || `g${idx + 1}`);
+      const comp = ev.competitions?.[0];
+      const homeC = comp?.competitors?.find((c) => c.homeAway === 'home');
+      const awayC = comp?.competitors?.find((c) => c.homeAway === 'away');
+      const prev = prevById[id];
+
+      const home = homeC?.team?.abbreviation || 'HOME';
+      const away = awayC?.team?.abbreviation || 'AWAY';
+      const statusState = ev.status?.type?.state || 'pre';
+      const started = statusState === 'in' || statusState === 'post';
+
+      const espnSpread = parseEspnHomeSpread(comp, home);
+      const spread = started
+        ? (prev?.lockedSpread ?? prev?.spread ?? espnSpread ?? 0)
+        : (espnSpread ?? prev?.spread ?? 0);
+
+      return {
+        id: prev?.id || id,
+        away,
+        home,
+        kickoff: ev.date,
+        status: statusState,
+        awayScore: Number(awayC?.score ?? 0),
+        homeScore: Number(homeC?.score ?? 0),
+        spread,
+        lockedSpread: started ? (prev?.lockedSpread ?? spread) : spread,
+        final: statusState === 'post',
+        result: prev?.result ?? null
+      };
+    });
+
+    if (weekChanged && !force) {
+      state.picks = [];
+      state.status = 'lobby';
+    }
+
+    state.week = week;
+    state.seasonType = data?.season?.type ?? 2;
+    state.matchups = nextMatchups;
+
+    render();
+    if (db && currentRoom && currentRoom !== 'LOCAL') {
+      await set(ref(db, `rooms/${currentRoom}`), state);
+    }
+  } catch (err) {
+    console.warn('ESPN sync skipped, keeping current matchups:', err);
+  }
+}
     function toast(msg) {
       const el = document.createElement('div');
       el.className = 'rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xl';
